@@ -5,7 +5,7 @@ const {
   registerUser,
   loginUser,
   getUserInfo,
-} = require("../controllers/authController");
+} = require("../controllers/authController.js");
 
 const upload = require("../middleware/uploadMiddleware");
 
