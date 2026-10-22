@@ -1,4 +1,5 @@
-import React from 'react'
+import React from "react";
+import UserProvider from "./context/UserContext";
 
 import {
   BrowserRouter as Router,
@@ -14,6 +15,7 @@ import Expense from "./pages/Dashboard/Expense";
 
 const App = () => {
   return (
+    <UserProvider>
     <div>
       <Router>
         <Routes>
@@ -26,6 +28,7 @@ const App = () => {
         </Routes>
       </Router>
     </div>
+    </UserProvider>
   );
 }
 
