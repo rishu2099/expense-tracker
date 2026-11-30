@@ -1,4 +1,4 @@
-import React, { useContext } from "react";
+import React, { useContext, useState } from "react";
 import { SIDE_MENU_DATA } from "../../utils/data";
 import { UserContext } from "../../context/UserContext";
 import { useNavigate } from "react-router-dom";
@@ -6,6 +6,7 @@ import CharAvatar from "../Cards/CharAvatar";
 
 const SideMenu = ({ activeMenu }) => {
   const { user, clearUser } = useContext(UserContext);
+  const [imageError, setImageError] = useState(false);
 
   const navigate = useNavigate();
 
@@ -29,11 +30,12 @@ const SideMenu = ({ activeMenu }) => {
 
       {/* Profile */}
       <div className="flex flex-col items-center justify-center gap-3 mt-3 mb-8">
-        {user?.profileImageUrl ? (
+        {user?.profileImageUrl && !imageError ? (
           <img
             src={user?.profileImageUrl || ""}
             alt="Profile Image"
             className="w-20 h-20 bg-slate-400 rounded-full object-cover"
+            onError={() => setImageError(true)}
           />
         ) : (
           <CharAvatar

@@ -116,3 +116,56 @@ exports.getUserInfo = async (req, res) => {
         });
     }
 };
+
+// Update User Profile
+exports.updateUserProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id);
+
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+      });
+    }
+
+    const { fullName, profileImageUrl } = req.body;
+
+    // Validate and update fullName if provided
+    if (fullName !== undefined) {
+      if (typeof fullName !== "string" || !fullName.trim()) {
+        return res.status(400).json({
+          message: "Full name cannot be empty",
+        });
+      }
+      user.fullName = fullName.trim();
+    }
+
+    // Validate and update profileImageUrl if provided
+    if (profileImageUrl !== undefined) {
+      if (typeof profileImageUrl !== "string" && profileImageUrl !== null) {
+        return res.status(400).json({
+          message: "Profile image URL must be a valid string or null",
+        });
+      }
+      user.profileImageUrl = profileImageUrl;
+    }
+
+    // Save updated user (pre-save hook will not rehash password since password was not modified)
+    await user.save();
+
+    res.status(200).json({
+      message: "Profile updated successfully",
+      user: {
+        _id: user._id,
+        fullName: user.fullName,
+        email: user.email,
+        profileImageUrl: user.profileImageUrl,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({
+      message: "Error updating profile",
+      error: err.message,
+    });
+  }
+};
