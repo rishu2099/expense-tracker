@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import { useMemo } from "react";
 import CustomPieChart from "../Charts/CustomPieChart";
 
 const COLORS = [
@@ -16,8 +16,9 @@ const Last60DaysIncome = ({ transactions = [], total = 0 }) => {
   const chartData = useMemo(() => {
     const grouped = {};
     (transactions || []).forEach((item) => {
-      const source = item.source || "Other";
-      grouped[source] = (grouped[source] || 0) + (Number(item.amount) || 0);
+      const source = item?.source?.trim() || "Other";
+      const amt = Number(item?.amount);
+      grouped[source] = (grouped[source] || 0) + (Number.isFinite(amt) ? amt : 0);
     });
 
     return Object.keys(grouped).map((source) => ({
@@ -27,12 +28,12 @@ const Last60DaysIncome = ({ transactions = [], total = 0 }) => {
   }, [transactions]);
 
   return (
-    <div className="card">
+    <div className="card card-hover min-w-0">
       <div className="flex items-center justify-between">
-        <h5 className="text-lg">Last 60 Days Income</h5>
+        <h2 className="text-lg text-gray-900 dark:text-white">Last 60 Days Income</h2>
       </div>
 
-      <div className="mt-4">
+      <div className="mt-4 min-w-0">
         <CustomPieChart
           data={chartData}
           label="Total Income"

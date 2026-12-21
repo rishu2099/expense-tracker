@@ -1,15 +1,15 @@
-import React from "react";
-import { LuArrowRight } from "react-icons/lu";
+import { LuArrowRight, LuTrendingUp } from "react-icons/lu";
 import moment from "moment";
 import TransactionInfoCard from "../Cards/TransactionInfoCard";
+import EmptyState from "../common/EmptyState";
 
 const IncomeTransactions = ({ transactions = [], onSeeMore }) => {
   return (
     <div className="card">
       <div className="flex items-center justify-between">
-        <h5 className="text-lg">Income</h5>
+        <h2 className="text-lg text-gray-900 dark:text-white">Income</h2>
 
-        <button className="card-btn" onClick={onSeeMore}>
+        <button type="button" className="card-btn" onClick={onSeeMore}>
           See All <LuArrowRight className="text-base" />
         </button>
       </div>
@@ -28,9 +28,12 @@ const IncomeTransactions = ({ transactions = [], onSeeMore }) => {
             />
           ))
         ) : (
-          <p className="text-sm text-gray-400 py-10 text-center">
-            No income recorded in the last 60 days.
-          </p>
+          <EmptyState
+            compact
+            icon={<LuTrendingUp />}
+            title="No income recorded in the last 60 days"
+            description="Record an income entry to view recent earnings here."
+          />
         )}
       </div>
     </div>

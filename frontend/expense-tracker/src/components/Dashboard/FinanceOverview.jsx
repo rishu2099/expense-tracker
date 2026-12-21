@@ -1,4 +1,3 @@
-import React from "react";
 import CustomPieChart from "../Charts/CustomPieChart";
 
 const COLORS = ["#875cf5", "#ef4444", "#f97316"];
@@ -15,12 +14,12 @@ const FinanceOverview = ({
   ];
 
   return (
-    <div className="card">
+    <div className="card card-hover min-w-0">
       <div className="flex items-center justify-between">
-        <h5 className="text-lg">Financial Overview</h5>
+        <h2 className="text-lg text-gray-900 dark:text-white">Financial Overview</h2>
       </div>
 
-      <div className="mt-4">
+      <div className="mt-4 min-w-0">
         <CustomPieChart
           data={balanceData}
           label="Total Balance"
