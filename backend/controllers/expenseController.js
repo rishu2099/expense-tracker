@@ -1,85 +1,119 @@
-const xlsx = require("xlsx");
 const Expense = require("../models/Expense");
+const {
+  syncDueRecurringExpensesBestEffort,
+} = require("../services/recurringExpenseService");
+const {
+  parseObjectIdStrict,
+  extractAuthenticatedUserObjectId,
+  validateTransactionCreatePayload,
+  sanitizeSpreadsheetCell,
+  buildXlsxBuffer,
+  EXPENSE_EXPORT_COLUMNS,
+  sendXlsxDownload,
+} = require("../utils/ledgerHelpers");
 
 // Add Expense Source
 exports.addExpense = async (req, res) => {
-    const userId = req.user.id;
+  const userId = extractAuthenticatedUserObjectId(req);
+  if (!userId) {
+    return res.status(401).json({ message: "Not authorized" });
+  }
+
+  const validation = validateTransactionCreatePayload(req.body, {
+    labelField: "category",
+    labelTitle: "Category",
+    disallowReservedCategory: true,
+  });
+  if (!validation.valid) {
+    return res.status(400).json({ message: validation.message });
+  }
 
   try {
-    const { icon, category, amount, date } = req.body;
-
-    // Validation: Check for missing fields
-    if (!category || !amount || !date) {
-      return res.status(400).json({
-        message: "All fields are required"
-      });
-    }
-
     const newExpense = new Expense({
       userId,
-      icon,
-      category,
-      amount,
-      date: new Date(date)
+      icon: validation.value.icon,
+      category: validation.value.category,
+      amount: validation.value.amount,
+      date: validation.value.date,
     });
 
     await newExpense.save();
 
-    res.status(200).json(newExpense);
+    return res.status(200).json(newExpense);
   } catch (error) {
-    res.status(500).json({
-      message: "Server Error"
-    });
+    console.error("Add expense error:", error?.message || "Unknown error");
+    return res.status(500).json({ message: "Server Error" });
   }
 };
 
 // Get All Expenses
 exports.getAllExpense = async (req, res) => {
-  const userId = req.user.id;
+  const userId = extractAuthenticatedUserObjectId(req);
+  if (!userId) {
+    return res.status(401).json({ message: "Not authorized" });
+  }
 
   try {
+    await syncDueRecurringExpensesBestEffort(userId);
     const expense = await Expense.find({ userId }).sort({ date: -1 });
 
-    res.json(expense);
+    return res.json(expense);
   } catch (error) {
-    res.status(500).json({ message: "Server Error" });
+    console.error("Get all expense error:", error?.message || "Unknown error");
+    return res.status(500).json({ message: "Server Error" });
   }
 };
 
-// Delete Expense Source
+// Delete Expense Source (ownership-scoped)
 exports.deleteExpense = async (req, res) => {
-   try {
-    await Expense.findByIdAndDelete(req.params.id);
+  const userId = extractAuthenticatedUserObjectId(req);
+  if (!userId) {
+    return res.status(401).json({ message: "Not authorized" });
+  }
 
-    res.json({ message: "Expense deleted successfully" });
+  const expenseId = parseObjectIdStrict(req.params?.id);
+  if (!expenseId) {
+    return res.status(400).json({ message: "Invalid expense ID" });
+  }
+
+  try {
+    const deletedExpense = await Expense.findOneAndDelete({
+      _id: expenseId,
+      userId,
+    });
+
+    if (!deletedExpense) {
+      return res.status(404).json({ message: "Expense not found" });
+    }
+
+    return res.status(200).json({ message: "Expense deleted successfully" });
   } catch (error) {
-    res.status(500).json({ message: "Server Error" });
+    console.error("Delete expense error:", error?.message || "Unknown error");
+    return res.status(500).json({ message: "Server Error" });
   }
 };
 
-// Download Excel
+// Download Excel (isolated in-memory buffer + formula injection neutralization)
 exports.downloadExpenseExcel = async (req, res) => {
-    const userId = req.user.id;
+  const userId = extractAuthenticatedUserObjectId(req);
+  if (!userId) {
+    return res.status(401).json({ message: "Not authorized" });
+  }
 
   try {
+    await syncDueRecurringExpensesBestEffort(userId);
     const expense = await Expense.find({ userId }).sort({ date: -1 });
 
-    // Prepare data for Excel
     const data = expense.map((item) => ({
-      category: item.category,
+      category: sanitizeSpreadsheetCell(item.category),
       Amount: item.amount,
       Date: item.date,
     }));
 
-    const wb = xlsx.utils.book_new();
-    const ws = xlsx.utils.json_to_sheet(data);
-
-    xlsx.utils.book_append_sheet(wb, ws, "Expenses");
-
-    xlsx.writeFile(wb, "expense_details.xlsx");
-
-    res.download("expense_details.xlsx");
+    const buffer = await buildXlsxBuffer(data, "Expenses", EXPENSE_EXPORT_COLUMNS);
+    return sendXlsxDownload(res, buffer, "expense_details.xlsx");
   } catch (error) {
-    res.status(500).json({ message: "Server Error" });
+    console.error("Download expense Excel error:", error?.message || "Unknown error");
+    return res.status(500).json({ message: "Server Error" });
   }
 };

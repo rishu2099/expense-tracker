@@ -1,85 +1,112 @@
-const xlsx = require("xlsx");
 const Income = require("../models/Income");
+const {
+  parseObjectIdStrict,
+  extractAuthenticatedUserObjectId,
+  validateTransactionCreatePayload,
+  sanitizeSpreadsheetCell,
+  buildXlsxBuffer,
+  INCOME_EXPORT_COLUMNS,
+  sendXlsxDownload,
+} = require("../utils/ledgerHelpers");
 
 // Add Income Source
 exports.addIncome = async (req, res) => {
-    const userId = req.user.id;
+  const userId = extractAuthenticatedUserObjectId(req);
+  if (!userId) {
+    return res.status(401).json({ message: "Not authorized" });
+  }
+
+  const validation = validateTransactionCreatePayload(req.body, {
+    labelField: "source",
+    labelTitle: "Income source",
+  });
+  if (!validation.valid) {
+    return res.status(400).json({ message: validation.message });
+  }
 
   try {
-    const { icon, source, amount, date } = req.body;
-
-    // Validation: Check for missing fields
-    if (!source || !amount || !date) {
-      return res.status(400).json({
-        message: "All fields are required"
-      });
-    }
-
     const newIncome = new Income({
       userId,
-      icon,
-      source,
-      amount,
-      date: new Date(date)
+      icon: validation.value.icon,
+      source: validation.value.source,
+      amount: validation.value.amount,
+      date: validation.value.date,
     });
 
     await newIncome.save();
 
-    res.status(200).json(newIncome);
+    return res.status(200).json(newIncome);
   } catch (error) {
-    res.status(500).json({
-      message: "Server Error"
-    });
+    console.error("Add income error:", error?.message || "Unknown error");
+    return res.status(500).json({ message: "Server Error" });
   }
 };
 
-// Get All Income Source
+// Get All Income Sources
 exports.getAllIncome = async (req, res) => {
-  const userId = req.user.id;
+  const userId = extractAuthenticatedUserObjectId(req);
+  if (!userId) {
+    return res.status(401).json({ message: "Not authorized" });
+  }
 
   try {
     const income = await Income.find({ userId }).sort({ date: -1 });
-
-    res.json(income);
+    return res.json(income);
   } catch (error) {
-    res.status(500).json({ message: "Server Error" });
+    console.error("Get all income error:", error?.message || "Unknown error");
+    return res.status(500).json({ message: "Server Error" });
   }
 };
 
-// Delete Income Source
+// Delete Income Source (ownership-scoped)
 exports.deleteIncome = async (req, res) => {
-   try {
-    await Income.findByIdAndDelete(req.params.id);
+  const userId = extractAuthenticatedUserObjectId(req);
+  if (!userId) {
+    return res.status(401).json({ message: "Not authorized" });
+  }
 
-    res.json({ message: "Income deleted successfully" });
+  const incomeId = parseObjectIdStrict(req.params?.id);
+  if (!incomeId) {
+    return res.status(400).json({ message: "Invalid income ID" });
+  }
+
+  try {
+    const deletedIncome = await Income.findOneAndDelete({
+      _id: incomeId,
+      userId,
+    });
+
+    if (!deletedIncome) {
+      return res.status(404).json({ message: "Income not found" });
+    }
+
+    return res.status(200).json({ message: "Income deleted successfully" });
   } catch (error) {
-    res.status(500).json({ message: "Server Error" });
+    console.error("Delete income error:", error?.message || "Unknown error");
+    return res.status(500).json({ message: "Server Error" });
   }
 };
 
-// Download Excel
+// Download Excel (isolated in-memory buffer + formula injection neutralization)
 exports.downloadIncomeExcel = async (req, res) => {
-    const userId = req.user.id;
+  const userId = extractAuthenticatedUserObjectId(req);
+  if (!userId) {
+    return res.status(401).json({ message: "Not authorized" });
+  }
 
   try {
     const income = await Income.find({ userId }).sort({ date: -1 });
 
-    // Prepare data for Excel
     const data = income.map((item) => ({
-      Source: item.source,
+      Source: sanitizeSpreadsheetCell(item.source),
       Amount: item.amount,
       Date: item.date,
     }));
 
-    const wb = xlsx.utils.book_new();
-    const ws = xlsx.utils.json_to_sheet(data);
-
-    xlsx.utils.book_append_sheet(wb, ws, "Income");
-
-    xlsx.writeFile(wb, "income_details.xlsx");
-
-    res.download("income_details.xlsx");
+    const buffer = await buildXlsxBuffer(data, "Income", INCOME_EXPORT_COLUMNS);
+    return sendXlsxDownload(res, buffer, "income_details.xlsx");
   } catch (error) {
-    res.status(500).json({ message: "Server Error" });
+    console.error("Download income Excel error:", error?.message || "Unknown error");
+    return res.status(500).json({ message: "Server Error" });
   }
 };

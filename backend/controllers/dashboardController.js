@@ -1,6 +1,9 @@
 const Income = require("../models/Income");
 const Expense = require("../models/Expense");
-const { isValidObjectId, Types } = require("mongoose");
+const { Types } = require("mongoose");
+const {
+  syncDueRecurringExpensesBestEffort,
+} = require("../services/recurringExpenseService");
 
 // Dashboard Data
 exports.getDashboardData = async (req, res) => {
@@ -8,16 +11,13 @@ exports.getDashboardData = async (req, res) => {
     const userId = req.user.id;
     const userObjectId = new Types.ObjectId(String(userId));
 
+    await syncDueRecurringExpensesBestEffort(userObjectId);
+
     // Fetch total income & expenses
     const totalIncome = await Income.aggregate([
       { $match: { userId: userObjectId } },
       { $group: { _id: null, total: { $sum: "$amount" } } },
     ]);
-
-    console.log("totalIncome", {
-      totalIncome,
-      userId: isValidObjectId(userId),
-    });
 
     const totalExpense = await Expense.aggregate([
       { $match: { userId: userObjectId } },
@@ -87,6 +87,7 @@ exports.getDashboardData = async (req, res) => {
       recentTransactions: lastTransactions,
     });
   } catch (error) {
-    res.status(500).json({ message: "Server Error", error });
+    console.error("Dashboard error:", error?.message || "Unknown error");
+    return res.status(500).json({ message: "Server Error" });
   }
 };

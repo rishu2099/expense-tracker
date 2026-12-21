@@ -23,6 +23,18 @@ const UserSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+
+    currency: {
+      type: String,
+      default: "USD",
+      trim: true,
+    },
+
+    tokenVersion: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
   },
   {
     timestamps: true,

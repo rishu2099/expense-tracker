@@ -2,3 +2,21 @@ backend/node_modules/
 backend/.env
 backend/uploads/
 frontend/expense-tracker/node_modules/
+
+# Environment files (allow safe .env.example templates)
+.env
+.env.*
+backend/.env.*
+frontend/expense-tracker/.env
+frontend/expense-tracker/.env.*
+!.env.example
+!backend/.env.example
+!frontend/expense-tracker/.env.example
+
+# Logs and temporary test/build artifacts
+*.log
+tmp/
+temp/
+coverage/
+frontend/expense-tracker/dist/
+frontend/expense-tracker/dist-ssr/
