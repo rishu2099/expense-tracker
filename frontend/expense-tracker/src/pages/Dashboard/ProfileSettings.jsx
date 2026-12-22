@@ -1205,7 +1205,7 @@ const ProfileSettings = () => {
       {blocker.state === "blocked" && (
         <div
           data-lenis-prevent
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/65 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/65 p-4 overflow-y-auto"
           onClick={() => blocker.reset?.()}
         >
           <div
@@ -1214,7 +1214,7 @@ const ProfileSettings = () => {
             aria-modal="true"
             aria-labelledby="unsaved-changes-modal-title"
             tabIndex={-1}
-            className="bg-white dark:bg-[#141224] w-full max-w-[440px] rounded-2xl p-6 shadow-xl border border-gray-200/60 dark:border-slate-800/90 motion-reduce:transition-none focus:outline-none"
+            className="bg-white dark:bg-[#141224] w-full max-w-[440px] rounded-2xl p-6 shadow-xl border border-gray-200/60 dark:border-slate-800/90 my-auto motion-reduce:transition-none focus:outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -1276,7 +1276,7 @@ const ProfileSettings = () => {
       {confirmLogoutOpen && blocker.state !== "blocked" && (
         <div
           data-lenis-prevent
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/65 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/65 p-4 overflow-y-auto"
           onClick={() => setConfirmLogoutOpen(false)}
         >
           <div
@@ -1285,7 +1285,7 @@ const ProfileSettings = () => {
             aria-modal="true"
             aria-labelledby="logout-confirm-modal-title"
             tabIndex={-1}
-            className="bg-white dark:bg-[#141224] w-full max-w-[420px] rounded-2xl p-6 shadow-xl border border-gray-200/60 dark:border-slate-800/90 motion-reduce:transition-none focus:outline-none"
+            className="bg-white dark:bg-[#141224] w-full max-w-[420px] rounded-2xl p-6 shadow-xl border border-gray-200/60 dark:border-slate-800/90 my-auto motion-reduce:transition-none focus:outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">

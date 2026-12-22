@@ -26,7 +26,7 @@ const DashboardLayout = ({ children, activeMenu }) => {
           </div>
 
           {/* Main Content */}
-          <main className="grow min-w-0 overflow-x-clip mx-5 animate-fadeIn">
+          <main className="grow min-w-0 overflow-x-clip mx-5">
             {children}
           </main>
         </div>

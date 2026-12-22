@@ -191,7 +191,7 @@
 }
 
 .animate-fadeIn {
-  animation: fadeIn 180ms ease-out both;
+  animation: fadeIn 180ms ease-out;
 }
 
 .card-btn {
