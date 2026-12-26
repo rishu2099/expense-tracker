@@ -4,14 +4,14 @@ import ScrollReveal from "../common/ScrollReveal";
 
 const AuthLayout = ({ children }) => {
   return (
-    <div className="flex min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)]">
-      <div className="w-full min-h-screen md:w-[60vw] px-6 sm:px-12 pt-8 pb-12 flex flex-col">
+    <div className="flex flex-col md:flex-row min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)]">
+      <div className="w-full md:min-h-screen md:w-[60vw] px-6 sm:px-12 pt-6 pb-8 md:pt-8 md:pb-12 flex flex-col">
         <span className="text-lg font-medium text-black dark:text-white">Expense Tracker</span>
 
-        <main className="flex-1 flex flex-col justify-center">{children}</main>
+        <main className="mt-6 md:mt-0 md:flex-1 flex flex-col md:justify-center">{children}</main>
       </div>
 
-      <div className="hidden md:flex flex-col justify-between gap-6 w-[40vw] min-h-screen max-h-screen sticky top-0 overflow-hidden p-7 lg:p-10 relative bg-gradient-to-br from-[#f6f2ff] via-[#ede6fe] to-[#e2d4fc] dark:from-[#0c0a18] dark:via-[#14102b] dark:to-[#1b1438] border-l border-purple-200/60 dark:border-purple-500/15">
+      <div className="flex flex-col justify-start md:justify-center gap-5 md:gap-8 w-full md:w-[40vw] md:min-h-screen md:max-h-screen md:sticky md:top-0 overflow-hidden px-6 py-7 sm:px-10 md:p-7 lg:p-10 relative bg-gradient-to-br from-[#f6f2ff] via-[#ede6fe] to-[#e2d4fc] dark:from-[#0c0a18] dark:via-[#14102b] dark:to-[#1b1438] border-t md:border-t-0 md:border-l border-purple-200/60 dark:border-purple-500/15">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_70%_25%,rgba(135,92,245,0.16),transparent_55%),radial-gradient(circle_at_20%_85%,rgba(124,77,255,0.12),transparent_50%)] dark:bg-[radial-gradient(circle_at_70%_25%,rgba(135,92,245,0.22),transparent_55%),radial-gradient(circle_at_20%_85%,rgba(91,53,213,0.18),transparent_50%)]"
@@ -43,7 +43,7 @@ const AuthLayout = ({ children }) => {
         <ScrollReveal
           variant="soft-scale"
           delay={180}
-          className="relative z-20 w-full max-w-[460px] mx-auto mt-auto mb-1"
+          className="relative z-20 w-full max-w-[460px] mx-auto"
         >
           <div className="rounded-[22px] p-2.5 lg:p-3 bg-[#ddd2fe]/80 dark:bg-[#1a1632]/90 backdrop-blur-md border border-purple-300/90 dark:border-purple-400/20 shadow-[0_22px_50px_-14px_rgba(135,92,245,0.26)] dark:shadow-[0_24px_55px_-12px_rgba(0,0,0,0.65)] ring-1 ring-inset ring-white/80 dark:ring-white/10">
             <img

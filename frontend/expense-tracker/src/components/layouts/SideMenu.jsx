@@ -93,15 +93,13 @@ const SideMenu = ({ activeMenu, onNavigate, variant = "desktop" }) => {
   if (isMobileDrawer) {
     return (
       <div className="w-64 h-[calc(100vh-61px)] supports-[height:100dvh]:h-[calc(100dvh-61px)] overflow-y-auto bg-white dark:bg-[#141224] border-r border-gray-200/50 dark:border-slate-800/80 p-5 z-20">
-        {/* Mobile Profile Avatar Only (no name text; only circular avatar opens /settings on dblclick or Enter) */}
+        {/* Mobile Profile Avatar Only (single tap or Enter/Space opens /settings) */}
         <div className="flex flex-col items-center justify-center mt-3 mb-7 pb-5 border-b border-gray-100 dark:border-slate-800/80">
-          <div
-            role="button"
-            tabIndex={0}
-            aria-label={avatarTriggerAriaLabel}
-            onDoubleClick={handleOpenSettings}
-            onKeyDown={handleAvatarKeyDown}
-            className="rounded-full select-none focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-primary"
+          <button
+            type="button"
+            aria-label="Open profile settings"
+            onClick={handleOpenSettings}
+            className="rounded-full select-none touch-manipulation cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-primary"
           >
             {showProfileImage ? (
               <img
@@ -119,7 +117,7 @@ const SideMenu = ({ activeMenu, onNavigate, variant = "desktop" }) => {
                 style="text-xl ring-2 ring-purple-500/20 dark:ring-purple-400/25"
               />
             )}
-          </div>
+          </button>
         </div>
 
         {/* Mobile Drawer Navigation with Permanent Readable Labels + Circular Glowing Icons */}
@@ -172,7 +170,7 @@ const SideMenu = ({ activeMenu, onNavigate, variant = "desktop" }) => {
           aria-label={avatarTriggerAriaLabel}
           onDoubleClick={handleOpenSettings}
           onKeyDown={handleAvatarKeyDown}
-          className="rounded-full select-none focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-primary"
+          className="rounded-full select-none touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-primary"
         >
           {showProfileImage ? (
             <img
