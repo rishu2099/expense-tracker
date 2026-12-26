@@ -1,6 +1,8 @@
 import { API_PATHS } from "./apiPaths";
 import axiosInstance from "./axiosInstance";
 
+const UPLOAD_REQUEST_TIMEOUT_MS = 60000;
+
 const uploadImage = async (
   imageFile,
   endpoint = API_PATHS.IMAGE.UPLOAD_IMAGE
@@ -20,6 +22,7 @@ const uploadImage = async (
       headers: {
         "Content-Type": "multipart/form-data", // Set header for file upload
       },
+      timeout: UPLOAD_REQUEST_TIMEOUT_MS,
     });
 
     return response.data; // Return response data

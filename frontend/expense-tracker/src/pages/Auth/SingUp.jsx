@@ -64,22 +64,31 @@ const SignUp = () => {
 
     // SignUp API Call
     try {
+      let uploadClaimToken;
 
       // Upload image if present
       if (profilePic) {
         const imgUploadRes = await uploadImage(profilePic);
         profileImageUrl = imgUploadRes.imageUrl || "";
+        if (imgUploadRes.uploadClaimToken) {
+          uploadClaimToken = imgUploadRes.uploadClaimToken;
+        }
+      }
+
+      const payload = {
+        fullName,
+        email,
+        password,
+        profileImageUrl,
+        currency,
+      };
+      if (uploadClaimToken) {
+        payload.uploadClaimToken = uploadClaimToken;
       }
 
       const response = await axiosInstance.post(
         API_PATHS.AUTH.REGISTER,
-        {
-          fullName,
-          email,
-          password,
-          profileImageUrl,
-          currency,
-        }
+        payload
       );
 
       const { token, user } = response.data;

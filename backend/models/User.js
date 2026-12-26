@@ -24,6 +24,25 @@ const UserSchema = new mongoose.Schema(
       default: null,
     },
 
+    profileImagePublicId: {
+      type: String,
+      default: null,
+      trim: true,
+    },
+
+    profileImageAssetSource: {
+      type: String,
+      enum: [
+        "cloudinary_managed",
+        "legacy_local",
+        "legacy_external",
+        "inline_data",
+        "legacy_unclassified",
+        null,
+      ],
+      default: null,
+    },
+
     currency: {
       type: String,
       default: "USD",
@@ -40,6 +59,8 @@ const UserSchema = new mongoose.Schema(
     timestamps: true,
   },
 );
+
+UserSchema.index({ profileImagePublicId: 1 }, { sparse: true });
 
 // Hash password before saving
 UserSchema.pre("save", async function () {

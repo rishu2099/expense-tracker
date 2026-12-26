@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api/index.js"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/v1/internal/cron/maintenance",
+      "schedule": "0 2 * * *"
+    }
+  ]
+}

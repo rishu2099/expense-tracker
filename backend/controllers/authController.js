@@ -1,6 +1,10 @@
+const mongoose = require("mongoose");
 const User = require("../models/User");
 const jwt = require("jsonwebtoken");
-const { removeUploadedFileByUrl } = require("../middleware/uploadMiddleware");
+const uploadMiddleware = require("../middleware/uploadMiddleware");
+const uploadClaimService = require("../services/uploadClaimService");
+
+const { removeUploadedFileByUrl } = uploadMiddleware;
 
 // Consistent supported currency allowlist
 const SUPPORTED_CURRENCIES = [
@@ -125,10 +129,48 @@ const validateProfileImageUrl = (rawValue) => {
   }
 };
 
+const createAuthHttpError = (status, message) => {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+};
+
+const getAllowedCustomHostsFromEnv = () => {
+  const raw = process.env.CLOUDINARY_ALLOWED_CUSTOM_HOSTS;
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  return raw
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+};
+
+const isBlockedCloudinaryDirectUrl = (sanitizedUrl) => {
+  if (!sanitizedUrl) return false;
+  const parsed = uploadClaimService.parseLegacyCloudinaryProfileUrl(
+    sanitizedUrl,
+    process.env.CLOUDINARY_CLOUD_NAME,
+    getAllowedCustomHostsFromEnv()
+  );
+  if (parsed.classification === "cloudinary_managed") {
+    return true;
+  }
+  const activeDriver = uploadMiddleware.getEffectiveStorageDriver();
+  if (activeDriver === "cloudinary" && parsed.classification === "legacy_unclassified") {
+    return true;
+  }
+  return false;
+};
+
 // Register User
 exports.registerUser = async (req, res) => {
-  const { fullName, email, password, profileImageUrl, currency } =
-    req.body || {};
+  const {
+    fullName,
+    email,
+    password,
+    profileImageUrl,
+    uploadClaimToken,
+    currency,
+  } = req.body || {};
 
   // Validation: Check for missing non-empty string fields
   if (
@@ -187,8 +229,97 @@ exports.registerUser = async (req, res) => {
     selectedCurrency = currency.trim().toUpperCase();
   }
 
+  const hasClaimToken =
+    typeof uploadClaimToken === "string" && uploadClaimToken.trim().length > 0;
+  if (
+    uploadClaimToken !== undefined &&
+    uploadClaimToken !== null &&
+    typeof uploadClaimToken !== "string"
+  ) {
+    return res.status(400).json({ message: "Invalid upload claim token" });
+  }
+
+  let sanitizedImageUrl = null;
+  if (profileImageUrl !== undefined) {
+    const imageCheck = validateProfileImageUrl(profileImageUrl);
+    if (!imageCheck.valid) {
+      return res.status(400).json({ message: imageCheck.message });
+    }
+    sanitizedImageUrl = imageCheck.value;
+  }
+
+  const activeDriver = uploadMiddleware.getEffectiveStorageDriver();
+  if (!hasClaimToken) {
+    if (isBlockedCloudinaryDirectUrl(sanitizedImageUrl)) {
+      return res.status(403).json({
+        message: "Profile image upload claim token is required",
+      });
+    }
+    if (activeDriver === "cloudinary" && sanitizedImageUrl !== null) {
+      return res.status(403).json({
+        message: "Profile image upload claim token is required",
+      });
+    }
+  }
+
   try {
-    // Case-insensitive check protects against legacy mixed-case email collisions
+    if (hasClaimToken) {
+      const session = await mongoose.startSession();
+      let createdUser = null;
+      const preAllocatedUserId = new mongoose.Types.ObjectId();
+
+      try {
+        await session.withTransaction(async () => {
+          const existingUser = await User.findOne(
+            {
+              email: { $regex: `^${escapeRegex(normalizedEmail)}$`, $options: "i" },
+            },
+            null,
+            { session }
+          );
+
+          if (existingUser) {
+            throw createAuthHttpError(409, "Email already in use");
+          }
+
+          const consumed = await uploadClaimService.consumeUploadClaimInTransaction({
+            rawToken: uploadClaimToken.trim(),
+            expectedPurpose: "signup",
+            expectedUserId: null,
+            targetUserId: preAllocatedUserId,
+            submittedImageUrl: sanitizedImageUrl,
+            session,
+          });
+
+          const createdDocs = await User.create(
+            [
+              {
+                _id: preAllocatedUserId,
+                fullName: trimmedFullName,
+                email: normalizedEmail,
+                password,
+                profileImageUrl: consumed.imageUrl,
+                profileImagePublicId: consumed.publicId,
+                profileImageAssetSource: "cloudinary_managed",
+                currency: selectedCurrency,
+              },
+            ],
+            { session }
+          );
+          createdUser = Array.isArray(createdDocs) ? createdDocs[0] : createdDocs;
+        }, uploadClaimService.DURABLE_TX_OPTIONS);
+      } finally {
+        await session.endSession();
+      }
+
+      return res.status(201).json({
+        id: createdUser._id,
+        user: toSafeUser(createdUser),
+        token: generateToken(createdUser._id, createdUser.tokenVersion),
+      });
+    }
+
+    // Legacy / no-image registration path (preserves existing tests & non-image signups)
     const existingUser = await User.findOne({
       email: { $regex: `^${escapeRegex(normalizedEmail)}$`, $options: "i" },
     });
@@ -199,37 +330,40 @@ exports.registerUser = async (req, res) => {
       });
     }
 
-    let sanitizedImageUrl = null;
-    if (profileImageUrl !== undefined) {
-      const imageCheck = validateProfileImageUrl(profileImageUrl);
-      if (!imageCheck.valid) {
-        return res.status(400).json({ message: imageCheck.message });
-      }
-      sanitizedImageUrl = imageCheck.value;
-    }
+    const legacyParsed = sanitizedImageUrl
+      ? uploadClaimService.parseLegacyCloudinaryProfileUrl(
+          sanitizedImageUrl,
+          process.env.CLOUDINARY_CLOUD_NAME,
+          getAllowedCustomHostsFromEnv()
+        )
+      : { classification: null };
 
-    // Create the user with normalized lowercase email
     const user = await User.create({
       fullName: trimmedFullName,
       email: normalizedEmail,
       password,
       profileImageUrl: sanitizedImageUrl,
+      profileImagePublicId: null,
+      profileImageAssetSource: legacyParsed.classification,
       currency: selectedCurrency,
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       id: user._id,
       user: toSafeUser(user),
       token: generateToken(user._id, user.tokenVersion),
     });
   } catch (err) {
+    if (err && err.status && err.status >= 400 && err.status < 500) {
+      return res.status(err.status).json({ message: err.message });
+    }
     if (err && err.code === 11000) {
       return res.status(409).json({
         message: "Email already in use",
       });
     }
     console.error("Register user error:", err?.message || "Unknown error");
-    res.status(500).json({
+    return res.status(500).json({
       message: "Error registering user",
     });
   }
@@ -331,20 +465,18 @@ exports.getUserInfo = async (req, res) => {
   }
 };
 
-// Update User Profile (fullName, profileImageUrl, currency only)
+// Update User Profile (fullName, profileImageUrl/uploadClaimToken, currency only)
 exports.updateUserProfile = async (req, res) => {
   try {
-    const user = await User.findById(req.user.id || req.user._id);
+    const authUserId = req.user.id || req.user._id;
+    const {
+      fullName,
+      profileImageUrl,
+      uploadClaimToken,
+      currency,
+    } = req.body || {};
 
-    if (!user) {
-      return res.status(404).json({
-        message: "User not found",
-      });
-    }
-
-    const { fullName, profileImageUrl, currency } = req.body || {};
-
-    // Validate and update fullName if provided
+    let nextFullName;
     if (fullName !== undefined) {
       if (typeof fullName !== "string" || !fullName.trim()) {
         return res.status(400).json({
@@ -357,23 +489,10 @@ exports.updateUserProfile = async (req, res) => {
           message: `Full name cannot exceed ${MAX_FULL_NAME_LENGTH} characters`,
         });
       }
-      user.fullName = trimmedName;
+      nextFullName = trimmedName;
     }
 
-    const previousImageUrl = user.profileImageUrl;
-
-    // Validate and update profileImageUrl if provided
-    if (profileImageUrl !== undefined) {
-      const imageCheck = validateProfileImageUrl(profileImageUrl);
-      if (!imageCheck.valid) {
-        return res.status(400).json({
-          message: imageCheck.message,
-        });
-      }
-      user.profileImageUrl = imageCheck.value;
-    }
-
-    // Validate and update currency if provided
+    let nextCurrency;
     if (currency !== undefined) {
       if (
         typeof currency !== "string" ||
@@ -383,27 +502,225 @@ exports.updateUserProfile = async (req, res) => {
           message: `Invalid or unsupported currency. Supported currencies: ${SUPPORTED_CURRENCIES.join(", ")}`,
         });
       }
-      user.currency = currency.trim().toUpperCase();
+      nextCurrency = currency.trim().toUpperCase();
     }
 
-    // Save updated user (pre-save hook will not rehash password since password was not modified)
-    await user.save();
+    const hasClaimToken =
+      typeof uploadClaimToken === "string" && uploadClaimToken.trim().length > 0;
+    if (
+      uploadClaimToken !== undefined &&
+      uploadClaimToken !== null &&
+      typeof uploadClaimToken !== "string"
+    ) {
+      return res.status(400).json({ message: "Invalid upload claim token" });
+    }
+
+    let sanitizedRequestedUrl;
+    if (profileImageUrl !== undefined) {
+      const imageCheck = validateProfileImageUrl(profileImageUrl);
+      if (!imageCheck.valid) {
+        return res.status(400).json({
+          message: imageCheck.message,
+        });
+      }
+      sanitizedRequestedUrl = imageCheck.value;
+    }
+
+    const initialUser = await User.findById(authUserId);
+    if (!initialUser) {
+      return res.status(404).json({
+        message: "User not found",
+      });
+    }
+
+    const initialOldPublicId = initialUser.profileImagePublicId || null;
+    const initialOldUrl = initialUser.profileImageUrl ?? null;
+    const activeDriver = uploadMiddleware.getEffectiveStorageDriver();
+
+    const imageChangedWithoutClear =
+      profileImageUrl !== undefined &&
+      sanitizedRequestedUrl !== null &&
+      sanitizedRequestedUrl !== initialOldUrl;
+
+    if (!hasClaimToken && imageChangedWithoutClear) {
+      if (isBlockedCloudinaryDirectUrl(sanitizedRequestedUrl)) {
+        return res.status(403).json({
+          message: "Profile image upload claim token is required",
+        });
+      }
+      if (activeDriver === "cloudinary") {
+        return res.status(403).json({
+          message: "Profile image upload claim token is required",
+        });
+      }
+    }
+
+    const isChangingImage =
+      hasClaimToken ||
+      (profileImageUrl !== undefined && sanitizedRequestedUrl !== initialOldUrl);
+    const needsTransaction =
+      hasClaimToken ||
+      (isChangingImage && Boolean(initialOldPublicId)) ||
+      (isChangingImage &&
+        activeDriver === "cloudinary" &&
+        Boolean(initialOldUrl && initialOldUrl.startsWith("/uploads/")));
+
+    if (needsTransaction) {
+      const session = await mongoose.startSession();
+      let updatedUser = null;
+
+      try {
+        await session.withTransaction(async () => {
+          const currentUser = await User.findById(authUserId, null, { session });
+          if (!currentUser) {
+            throw createAuthHttpError(404, "User not found");
+          }
+
+          const oldPublicId = currentUser.profileImagePublicId || null;
+          const oldImageUrl = currentUser.profileImageUrl ?? null;
+          const oldAssetSource = currentUser.profileImageAssetSource ?? null;
+
+          const updateSet = {};
+          if (nextFullName !== undefined) {
+            updateSet.fullName = nextFullName;
+          }
+          if (nextCurrency !== undefined) {
+            updateSet.currency = nextCurrency;
+          }
+
+          let nextPublicId = oldPublicId;
+          let nextImageUrl = oldImageUrl;
+          let nextAssetSource = oldAssetSource;
+
+          if (hasClaimToken) {
+            const consumed =
+              await uploadClaimService.consumeUploadClaimInTransaction({
+                rawToken: uploadClaimToken.trim(),
+                expectedPurpose: "profile_update",
+                expectedUserId: currentUser._id,
+                targetUserId: currentUser._id,
+                submittedImageUrl: sanitizedRequestedUrl,
+                session,
+              });
+            nextImageUrl = consumed.imageUrl;
+            nextPublicId = consumed.publicId;
+            nextAssetSource = "cloudinary_managed";
+          } else if (profileImageUrl !== undefined) {
+            if (sanitizedRequestedUrl === null) {
+              nextImageUrl = null;
+              nextPublicId = null;
+              nextAssetSource = null;
+            } else if (sanitizedRequestedUrl !== oldImageUrl) {
+              const legacyParsed =
+                uploadClaimService.parseLegacyCloudinaryProfileUrl(
+                  sanitizedRequestedUrl,
+                  process.env.CLOUDINARY_CLOUD_NAME,
+                  getAllowedCustomHostsFromEnv()
+                );
+              nextImageUrl = sanitizedRequestedUrl;
+              nextPublicId = null;
+              nextAssetSource = legacyParsed.classification;
+            }
+          }
+
+          updateSet.profileImageUrl = nextImageUrl;
+          updateSet.profileImagePublicId = nextPublicId;
+          updateSet.profileImageAssetSource = nextAssetSource;
+
+          const casUpdated = await User.findOneAndUpdate(
+            {
+              _id: currentUser._id,
+              profileImagePublicId: oldPublicId,
+              profileImageUrl: oldImageUrl,
+            },
+            { $set: updateSet },
+            { session, returnDocument: "after" }
+          );
+
+          if (!casUpdated) {
+            throw createAuthHttpError(
+              409,
+              "Profile was updated concurrently. Please refresh and try again."
+            );
+          }
+
+          const shouldQueuePreviousAsset =
+            (oldPublicId && oldPublicId !== nextPublicId) ||
+            (oldImageUrl &&
+              oldImageUrl.startsWith("/uploads/") &&
+              oldImageUrl !== nextImageUrl);
+
+          if (shouldQueuePreviousAsset) {
+            await uploadClaimService.releasePreviousAssetInTransaction({
+              oldPublicId,
+              oldImageUrl,
+              userId: currentUser._id,
+              reason:
+                nextImageUrl === null
+                  ? "cleared_user_avatar"
+                  : "replaced_user_avatar",
+              session,
+            });
+          }
+
+          updatedUser = casUpdated;
+        }, uploadClaimService.DURABLE_TX_OPTIONS);
+      } finally {
+        await session.endSession();
+      }
+
+      return res.status(200).json({
+        message: "Profile updated successfully",
+        user: toSafeUser(updatedUser),
+      });
+    }
+
+    // Legacy local non-transactional path (preserves existing offline unit tests)
+    if (nextFullName !== undefined) {
+      initialUser.fullName = nextFullName;
+    }
+    if (profileImageUrl !== undefined) {
+      initialUser.profileImageUrl = sanitizedRequestedUrl;
+      if (sanitizedRequestedUrl === null) {
+        initialUser.profileImagePublicId = null;
+        initialUser.profileImageAssetSource = null;
+      } else if (sanitizedRequestedUrl !== initialOldUrl) {
+        const legacyParsed = uploadClaimService.parseLegacyCloudinaryProfileUrl(
+          sanitizedRequestedUrl,
+          process.env.CLOUDINARY_CLOUD_NAME,
+          getAllowedCustomHostsFromEnv()
+        );
+        initialUser.profileImagePublicId = null;
+        initialUser.profileImageAssetSource = legacyParsed.classification;
+      }
+    }
+    if (nextCurrency !== undefined) {
+      initialUser.currency = nextCurrency;
+    }
+
+    await initialUser.save();
 
     if (
+      activeDriver === "local" &&
       profileImageUrl !== undefined &&
-      previousImageUrl &&
-      previousImageUrl !== user.profileImageUrl
+      initialOldUrl &&
+      initialOldUrl !== initialUser.profileImageUrl
     ) {
-      await removeUploadedFileByUrl(previousImageUrl);
+      await removeUploadedFileByUrl(initialOldUrl);
     }
 
-    res.status(200).json({
+    return res.status(200).json({
       message: "Profile updated successfully",
-      user: toSafeUser(user),
+      user: toSafeUser(initialUser),
     });
   } catch (err) {
+    if (err && err.status && err.status >= 400 && err.status < 500) {
+      return res.status(err.status).json({
+        message: err.message,
+      });
+    }
     console.error("Update profile error:", err?.message || "Unknown error");
-    res.status(500).json({
+    return res.status(500).json({
       message: "Error updating profile",
     });
   }

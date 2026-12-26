@@ -261,6 +261,7 @@ const ProfileSettings = () => {
 
     try {
       let nextProfileImageUrl;
+      let uploadClaimToken;
 
       // Upload selected image only on Save Changes; abort profile update if upload fails
       if (selectedPhotoFile) {
@@ -272,6 +273,9 @@ const ProfileSettings = () => {
           throw new Error("Image upload failed to return a valid URL.");
         }
         nextProfileImageUrl = uploadRes.imageUrl;
+        if (uploadRes.uploadClaimToken) {
+          uploadClaimToken = uploadRes.uploadClaimToken;
+        }
       } else if (removeExistingPhoto) {
         nextProfileImageUrl = null;
       }
@@ -282,6 +286,9 @@ const ProfileSettings = () => {
       };
       if (nextProfileImageUrl !== undefined) {
         payload.profileImageUrl = nextProfileImageUrl;
+      }
+      if (uploadClaimToken) {
+        payload.uploadClaimToken = uploadClaimToken;
       }
 
       const response = await axiosInstance.put(

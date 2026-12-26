@@ -2,6 +2,7 @@ require("dotenv").config();
 
 const express = require("express");
 const cors = require("cors");
+const fs = require("fs");
 const path = require("path");
 
 const connectDB = require("./config/db");
@@ -14,6 +15,7 @@ const dashboardRoutes = require("./routes/dashboardRoutes");
 const aiRoutes = require("./routes/aiRoutes");
 const budgetRoutes = require("./routes/budgetRoutes");
 const recurringExpenseRoutes = require("./routes/recurringExpenseRoutes");
+const cronRoutes = require("./routes/cronRoutes");
 const {
   ensureRecurringIndexesReady,
   isRecurringReady,
@@ -82,8 +84,9 @@ const createApp = (envConfig) => {
   app.use("/api/v1/ai", aiRoutes);
   app.use("/api/v1/budgets", budgetRoutes);
   app.use("/api/v1/recurring-expenses", recurringExpenseRoutes);
+  app.use("/api/v1/internal/cron", cronRoutes);
 
-  // Serve raster uploaded images safely without exposing non-image files or dotfiles
+  // Serve raster uploaded images safely; in cloudinary mode never assume persistent local uploads directory
   const uploadsDir = resolvedConfig?.uploadsDir || path.join(__dirname, "uploads");
   const staticUploads = express.static(uploadsDir, {
     dotfiles: "ignore",
@@ -98,6 +101,12 @@ const createApp = (envConfig) => {
   app.use("/uploads", (req, res, next) => {
     const ext = path.extname(String(req.path || "")).toLowerCase();
     if (!RASTER_UPLOAD_EXTS.has(ext)) {
+      return res.status(404).json({ message: "Not found" });
+    }
+    if (
+      resolvedConfig?.imageStorageDriver === "cloudinary" &&
+      !fs.existsSync(uploadsDir)
+    ) {
       return res.status(404).json({ message: "Not found" });
     }
     return staticUploads(req, res, (err) => {
@@ -202,8 +211,47 @@ if (require.main === module) {
   startServer();
 }
 
+let inFlightServerlessRecurringInit = null;
+
+/**
+ * Connects MongoDB and lazily initializes recurring indexes once per warm
+ * serverless container while deduplicating concurrent cold-start calls and
+ * allowing safe retries if index initialization transiently fails.
+ */
+const ensureServerlessBackendReady = async ({
+  env = process.env,
+  connectFn = connectDB,
+  ensureRecurringFn = ensureRecurringIndexesReady,
+  isRecurringReadyFn = isRecurringReady,
+} = {}) => {
+  await connectFn(env.MONGO_URI);
+
+  if (isRecurringReadyFn()) {
+    return { connected: true, recurringReady: true };
+  }
+
+  if (!inFlightServerlessRecurringInit) {
+    inFlightServerlessRecurringInit = Promise.resolve()
+      .then(() => ensureRecurringFn())
+      .catch((readinessError) => {
+        console.error(
+          "Recurring expenses initialization error:",
+          readinessError?.message || "Readiness check failed"
+        );
+        return { ready: false };
+      })
+      .finally(() => {
+        inFlightServerlessRecurringInit = null;
+      });
+  }
+
+  await inFlightServerlessRecurringInit;
+  return { connected: true, recurringReady: Boolean(isRecurringReadyFn()) };
+};
+
 module.exports = {
   createApp,
   startServer,
+  ensureServerlessBackendReady,
   createCorsOriginValidator,
 };
